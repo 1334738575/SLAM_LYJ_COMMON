@@ -1,15 +1,21 @@
-#ifndef QT_LYJ_DATAWIN2D_H
+ï»¿#ifndef QT_LYJ_DATAWIN2D_H
 #define QT_LYJ_DATAWIN2D_H
 
 #include "base/Base.h"
 #include <fstream>
 #include <opencv2/opencv.hpp>
-#include "IO/BaseIO.h"
+#include "IO/BaseIO2.h"
 #include "common/CommonAlgorithm.h"
 #include "common/CompressedImage.h"
 
 namespace COMMON_LYJ
 {
+    inline int64_t imagePair2Int64Inv(int first, int second)
+    {
+        const auto [low, high] = int642TwoImagePair(imagePair2Int64(first, second));
+        return (static_cast<int64_t>(high) << 32) | low;
+    }
+
 	using Mth = std::pair<int, int>;
 	using ImgInd = std::pair<int, int64_t>;
 	enum class Data2DType
@@ -32,62 +38,81 @@ namespace COMMON_LYJ
 		Data2DType dataType = Data2DType::DEFAULT;
 
 	protected:
-		void writeMatches(std::ofstream& os, const std::map<int64_t, std::vector<Mth>>& allMatches) const
-		{
-			std::string header2 = "framePair";
-			COMMON_LYJ::writeBin<const std::string&>(os, header2);
-			int framePair = allMatches.size();
-			COMMON_LYJ::writeBin<const int&>(os, framePair);
-			std::string header3 = "data";
-			COMMON_LYJ::writeBin<const std::string&>(os, header3);
-			//uint64_t pairId;
-			int frameId1, frameId2, matchSize;
-			std::pair<int, int> frameIdPair;
-			for (const auto& matchest : allMatches)
-			{
-				frameIdPair = int642TwoImagePair(matchest.first);
-				COMMON_LYJ::writeBinDatas<const int&, const int&>(os, frameIdPair.first, frameIdPair.second);
-				const auto& matches = matchest.second;
-				matchSize = matches.size();
-				COMMON_LYJ::writeBin<const int&>(os, matchSize);
-				uint64_t sz = matchSize * 2;
-				if (sz == 0)
-					continue;
-				COMMON_LYJ::writeBinDirect<int>(os, &(matches[0].first), sz);
-				//for (int i = 0; i < matchSize; ++i)
-				//{
-				//	const auto& m = matches[i];
-				//	COMMON_LYJ::writeBinDatas<const int&, const int&>(os, m.first, m.second);
-				//}
-			}
+        void writeMatches(std::ofstream& os, const std::map<int64_t, std::vector<Mth>>& allMatches) const
+        {
+            // New readers store both directions. Keep a single record per pair
+            // on disk, including pairs supplied only in the reverse direction.
+            auto keep = [&](int64_t id) {
+                const auto [first, second] = int642TwoImagePair(id);
+                return first <= second || allMatches.count(imagePair2Int64(first, second)) == 0;
+            };
+            int pairCount = 0;
+            for (const auto& entry : allMatches)
+                if (keep(entry.first))
+                    ++pairCount;
 
-		}
+            COMMON_LYJ2::writeBin(os, std::string("framePair"));
+            COMMON_LYJ2::writeBin(os, pairCount);
+            COMMON_LYJ2::writeBin(os, std::string("data"));
+            for (const auto& [id, matches] : allMatches)
+            {
+                if (!keep(id))
+                    continue;
+                const auto [first, second] = int642TwoImagePair(id);
+                const int count = static_cast<int>(matches.size());
+                COMMON_LYJ2::writeBinDatas(os, first, second, count);
+                if (!matches.empty())
+                    COMMON_LYJ2::writeBinDirect<int>(os, &matches.front().first, 2ULL * matches.size());
+            }
+        }
 		void readMatches(std::ifstream& is,
 			std::map<int, std::vector<ImgInd>>& allImgPairs,
 			std::map<int64_t, std::vector<Mth>>& allMatches)
 		{
 			std::string header2;
-			COMMON_LYJ::readBin<std::string&>(is, header2);
-			int framePair;
-			COMMON_LYJ::readBin<int&>(is, framePair);
+			COMMON_LYJ2::readBin<std::string&>(is, header2);
+			int framePair = 0;
+			COMMON_LYJ2::readBin<int&>(is, framePair);
 			std::string header3;
-			COMMON_LYJ::readBin<std::string&>(is, header3);
-			int frameId1, frameId2, matchSize = 0, mId1, mId2;
-			uint64_t pairId = 0;
-			for (int i = 0; i < framePair; ++i) {
-				COMMON_LYJ::readBinDatas<int&, int&>(is, frameId1, frameId2);
-				pairId = imagePair2Int64(frameId1, frameId2);
-				COMMON_LYJ::readBin<int&>(is, matchSize);
-				allMatches[pairId].resize(matchSize);
-				allImgPairs[frameId1].emplace_back(frameId2, pairId);
-				uint64_t sz = matchSize * 2;
-				if (sz == 0)
-					continue;
-				COMMON_LYJ::readBinDirect<int>(is, &(allMatches[pairId][0].first), sz);
-				//for (int j = 0; j < matchSize; ++j) {
-				//	COMMON_LYJ::readBinDatas<int&, int&>(is, allMatches[pairId][j].first, allMatches[pairId][j].second);
-				//}
-			}
+			COMMON_LYJ2::readBin<std::string&>(is, header3);
+            if (!is || header2 != "framePair" || header3 != "data" || framePair < 0)
+            {
+                is.setstate(std::ios::failbit);
+                return;
+            }
+            allMatches.clear();
+            allImgPairs.clear();
+            for (int i = 0; i < framePair; ++i)
+            {
+                int first, second, count;
+                COMMON_LYJ2::readBinDatas<int&, int&, int&>(is, first, second, count);
+                if (!is || first < 0 || second < 0 || count < 0)
+                {
+                    is.setstate(std::ios::failbit);
+                    return;
+                }
+                const auto pairId = imagePair2Int64(first, second);
+                const auto [low, high] = int642TwoImagePair(pairId);
+                const auto reverseId = imagePair2Int64Inv(low, high);
+                auto& matches = allMatches[pairId];
+                matches.resize(count);
+                if (count > 0)
+                    COMMON_LYJ2::readBinDirect<int>(is, &matches.front().first, 2ULL * count);
+                if (!is)
+                    return;
+                allImgPairs[low].emplace_back(high, pairId);
+                if (low == high)
+                    continue;
+                auto& reversed = allMatches[reverseId];
+                reversed.resize(count);
+                for (int j = 0; j < count; ++j)
+                {
+                    if (first > second)
+                        std::swap(matches[j].first, matches[j].second);
+                    reversed[j] = {matches[j].second, matches[j].first};
+                }
+                allImgPairs[high].emplace_back(low, reverseId);
+            }
 		}
 	};
 
@@ -98,7 +123,7 @@ namespace COMMON_LYJ
 		Data2DPoint();
 		~Data2DPoint();
 
-		// Í¨¹ý Data2DAbr ¼Ì³Ð
+		// é€šè¿‡ Data2DAbr ç»§æ‰¿
 		void write_binary(std::ofstream& os) const override;
 
 		void read_binary(std::ifstream& is) override;
@@ -117,7 +142,7 @@ namespace COMMON_LYJ
 		Data2DLine();
 		~Data2DLine();
 
-		// Í¨¹ý Data2DAbr ¼Ì³Ð
+		// é€šè¿‡ Data2DAbr ç»§æ‰¿
 		void write_binary(std::ofstream& os) const override;
 
 		void read_binary(std::ifstream& is) override;
@@ -136,7 +161,7 @@ namespace COMMON_LYJ
 		Data2DEdge();
 		~Data2DEdge();
 
-		// Í¨¹ý Data2DAbr ¼Ì³Ð
+		// é€šè¿‡ Data2DAbr ç»§æ‰¿
 		void write_binary(std::ofstream& os) const override;
 
 		void read_binary(std::ifstream& is) override;

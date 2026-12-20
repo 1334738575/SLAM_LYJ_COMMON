@@ -1,10 +1,14 @@
-#ifndef COMMON_LYJ_MESHIO_H
+ï»¿#ifndef COMMON_LYJ_MESHIO_H
 #define COMMON_LYJ_MESHIO_H
 
 
 #include <fstream>
 #include <iostream>
+#include <algorithm>
+#include <cstdint>
 #include <Eigen/Core>
+#include <sstream>
+#include <stdexcept>
 #include <vector>
 #include "base/Base.h"
 #include "common/BaseTriMesh.h"
@@ -13,7 +17,7 @@
 namespace COMMON_LYJ
 {
 
-    // ¶ş½øÖÆĞ´Èëº¯Êı
+    // äºŒè¿›åˆ¶å†™å…¥å‡½æ•°
     template <typename T>
     void writeBinary(std::ofstream& file, const T& value) {
         file.write(reinterpret_cast<const char*>(&value), sizeof(T));
@@ -25,10 +29,10 @@ namespace COMMON_LYJ
         file.write(reinterpret_cast<const char*>(vec.data()), size * sizeof(T));
     }
     SLAM_LYJ_API void writePLY(const std::string& filename, const BaseTriMesh& btm);
-    SLAM_LYJ_API void writePLYBin(const std::string& filename, const BaseTriMesh& btm); //¶ş½øÖÆÓĞbug
+    SLAM_LYJ_API void writePLYBin(const std::string& filename, const BaseTriMesh& btm); //äºŒè¿›åˆ¶æœ‰bug
 
 
-    // ¶ş½øÖÆ¶ÁÈ¡º¯Êı
+    // äºŒè¿›åˆ¶è¯»å–å‡½æ•°
     template <typename T>
     void readBinary(std::ifstream& file, T& value) {
         file.read(reinterpret_cast<char*>(&value), sizeof(T));
@@ -42,18 +46,18 @@ namespace COMMON_LYJ
         file.read(reinterpret_cast<char*>(vec.data()), size * sizeof(T));
     }
     SLAM_LYJ_API void readPLY(const std::string& filename, BaseTriMesh& btm);
-    SLAM_LYJ_API void readPLYBin(const std::string& filename, BaseTriMesh& btm); //¶ş½øÖÆÓĞbug
+    SLAM_LYJ_API void readPLYBin(const std::string& filename, BaseTriMesh& btm); //äºŒè¿›åˆ¶æœ‰bug
 
 
 
-    // ¶¥µãÊı¾İ½á¹¹
+    // é¡¶ç‚¹æ•°æ®ç»“æ„
     struct Vertex {
         float x = 0, y = 0, z = 0;
         float nx = 0, ny = 0, nz = 0;
         uint8_t r = 255, g = 255, b = 255, a = 255;
     };
 
-    // ÃæÆ¬Êı¾İ½á¹¹
+    // é¢ç‰‡æ•°æ®ç»“æ„
     struct Face {
         std::vector<int> indices;
     };
@@ -66,10 +70,10 @@ namespace COMMON_LYJ
             std::ifstream file(filename, std::ios::binary);
             if (!file) return false;
 
-            // ½âÎöÍ·²¿
+            // è§£æå¤´éƒ¨
             HeaderInfo header = parseHeader(file);
 
-            // ¶ÁÈ¡Êı¾İ
+            // è¯»å–æ•°æ®
             readData(file, header, vertices, faces);
             return true;
         }
@@ -78,10 +82,10 @@ namespace COMMON_LYJ
             std::ifstream file(filename, std::ios::binary);
             if (!file) return false;
 
-            // ½âÎöÍ·²¿
+            // è§£æå¤´éƒ¨
             HeaderInfo header = parseHeader(file);
 
-            // ¶ÁÈ¡Êı¾İ
+            // è¯»å–æ•°æ®
             readPLY(file, header, btm);
             return true;
         }
@@ -128,7 +132,7 @@ namespace COMMON_LYJ
                 else if (token == "property") {
                     std::string type, name;
                     if (header.elements.back().name == "face") {
-                        // ´¦ÀíÃæÆ¬ÁĞ±íÊôĞÔ
+                        // å¤„ç†é¢ç‰‡åˆ—è¡¨å±æ€§
                         std::string listTag;
                         iss >> listTag >> type >> name;
                         Property prop;
@@ -151,7 +155,7 @@ namespace COMMON_LYJ
         T readType(std::istream& file) {
             T value;
             file.read(reinterpret_cast<char*>(&value), sizeof(T));
-            if (!file) throw std::runtime_error("¶ÁÈ¡Ê§°Ü");
+            if (!file) throw std::runtime_error("è¯»å–å¤±è´¥");
             return value;
         }
 
@@ -263,7 +267,7 @@ namespace COMMON_LYJ
 
     };
 
-    // Ğ´ÈëPLYÎÄ¼ş
+    // å†™å…¥PLYæ–‡ä»¶
     class SLAM_LYJ_API PLYWriter {
     public:
         void write(const std::string& filename,
@@ -271,9 +275,9 @@ namespace COMMON_LYJ
             const std::vector<Face>& faces,
             bool writeColors = true) {
             std::ofstream file(filename, std::ios::binary);
-            if (!file) throw std::runtime_error("ÎŞ·¨´´½¨ÎÄ¼ş");
+            if (!file) throw std::runtime_error("æ— æ³•åˆ›å»ºæ–‡ä»¶");
 
-            // Ğ´ÈëÍ·²¿
+            // å†™å…¥å¤´éƒ¨
             file << "ply\n";
             file << "format binary_little_endian 1.0\n";
             file << "element vertex " << vertices.size() << "\n";
@@ -295,7 +299,7 @@ namespace COMMON_LYJ
             file << "property list uchar int vertex_indices\n";
             file << "end_header\n";
 
-            // Ğ´Èë¶¥µãÊı¾İ
+            // å†™å…¥é¡¶ç‚¹æ•°æ®
             for (const auto& v : vertices) {
                 file.write(reinterpret_cast<const char*>(&v.x), sizeof(float) * 3);
                 if (!vertices.empty() && (v.nx != 0 || v.ny != 0 || v.nz != 0)) {
@@ -306,7 +310,7 @@ namespace COMMON_LYJ
                 }
             }
 
-            // Ğ´ÈëÃæÆ¬Êı¾İ
+            // å†™å…¥é¢ç‰‡æ•°æ®
             for (const auto& f : faces) {
                 uint8_t count = static_cast<uint8_t>(f.indices.size());
                 file.write(reinterpret_cast<const char*>(&count), sizeof(uint8_t));
@@ -316,7 +320,7 @@ namespace COMMON_LYJ
         void write(const std::string& filename,
             const BaseTriMesh& btm) {
             std::ofstream file(filename, std::ios::binary);
-            if (!file) throw std::runtime_error("ÎŞ·¨´´½¨ÎÄ¼ş");
+            if (!file) throw std::runtime_error("æ— æ³•åˆ›å»ºæ–‡ä»¶");
 
             const auto& vertices = btm.getVertexs();
             const auto& faces = btm.getFaces();
@@ -327,7 +331,7 @@ namespace COMMON_LYJ
             int vSize = btm.getVn();
             int fSize = btm.getFn();
 
-            // Ğ´ÈëÍ·²¿
+            // å†™å…¥å¤´éƒ¨
             file << "ply\n";
             file << "format binary_little_endian 1.0\n";
             file << "element vertex " << vertices.size() << "\n";
@@ -349,7 +353,7 @@ namespace COMMON_LYJ
             file << "property list uchar int vertex_indices\n";
             file << "end_header\n";
 
-            // Ğ´Èë¶¥µãÊı¾İ
+            // å†™å…¥é¡¶ç‚¹æ•°æ®
             uint8_t clr[3];
             for (int i = 0; i < vSize; ++i) {
                 file.write(reinterpret_cast<const char*>(vertices[i].data()), sizeof(float) * 3);
@@ -364,7 +368,7 @@ namespace COMMON_LYJ
                 }
             }
 
-            // Ğ´ÈëÃæÆ¬Êı¾İ
+            // å†™å…¥é¢ç‰‡æ•°æ®
             for (const auto& f : faces) {
                 uint8_t count = 3;
                 file.write(reinterpret_cast<const char*>(&count), sizeof(uint8_t));
@@ -379,6 +383,8 @@ namespace COMMON_LYJ
 
     SLAM_LYJ_API bool writeOBJMesh(const std::string& filename, const BaseTriMesh& btm);
     SLAM_LYJ_API bool readOBJMesh(const std::string& filename, BaseTriMesh& btm);
+    SLAM_LYJ_API bool readSTLMesh(const std::string& filename, BaseTriMesh& btm);
+    SLAM_LYJ_API bool readMeshAuto(const std::string& filename, BaseTriMesh& btm);
 
 }
 

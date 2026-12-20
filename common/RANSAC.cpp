@@ -115,8 +115,8 @@ namespace COMMON_LYJ
 
 
 	bool RANSACPoint3DWithPoint2D::triPoint3DWithPoint2D(
-		const Pose3D& _Tcw1, const Eigen::Vector2d& _p2d1, const PinholeCamera& _cam1,
-		const Pose3D& _Tcw2, const Eigen::Vector2d& _p2d2, const PinholeCamera& _cam2,
+		const Pose3D& _Tcw1, const Eigen::Vector2d& _p2d1, const CameraModule& _cam1,
+		const Pose3D& _Tcw2, const Eigen::Vector2d& _p2d2, const CameraModule& _cam2,
 		MDL& _p3d)
 	{
 		//init
@@ -127,12 +127,16 @@ namespace COMMON_LYJ
 		Eigen::Matrix<double, 3, 4> term;
 
 		//construct
-		_cam1.image2World(_p2d1, 1, point);
+		_cam1.image2Ray(_p2d1.x(), _p2d1.y(), point);
+		if (!point.allFinite() || point.norm() <= 1e-12)
+			return false;
 		point.normalize();
 		_Tcw1.getMatrix34d(Tcw);
 		term = Tcw - point * point.transpose() * Tcw;
 		A += term.transpose() * term;
-		_cam2.image2World(_p2d2, 1, point);
+		_cam2.image2Ray(_p2d2.x(), _p2d2.y(), point);
+		if (!point.allFinite() || point.norm() <= 1e-12)
+			return false;
 		point.normalize();
 		_Tcw2.getMatrix34d(Tcw);
 		term = Tcw - point * point.transpose() * Tcw;
@@ -140,14 +144,23 @@ namespace COMMON_LYJ
 
 		// solve
 		Eigen::SelfAdjointEigenSolver<Eigen::Matrix4d> eigen_solver(A);
+		if (eigen_solver.info() != Eigen::Success)
+			return false;
 		_p3d = eigen_solver.eigenvectors().col(0).hnormalized();
+		if (!_p3d.allFinite())
+			return false;
 
 		// check
 		Eigen::Vector3d Pc = _Tcw1 * _p3d;
-		if (Pc(2) <= 0)
+		Eigen::Vector3d ray;
+		_cam1.image2Ray(_p2d1.x(), _p2d1.y(), ray);
+		if (!ray.allFinite() || ray.norm() <= 1e-12 ||
+			(_cam1.getType() == FISHEYE ? ray.dot(Pc) <= 0.0 : Pc(2) <= 0.0))
 			return false;
 		Pc = _Tcw2 * _p3d;
-		if (Pc(2) <= 0)
+		_cam2.image2Ray(_p2d2.x(), _p2d2.y(), ray);
+		if (!ray.allFinite() || ray.norm() <= 1e-12 ||
+			(_cam2.getType() == FISHEYE ? ray.dot(Pc) <= 0.0 : Pc(2) <= 0.0))
 			return false;
 		return true;
 	}
@@ -164,7 +177,9 @@ namespace COMMON_LYJ
 			const auto& data = m_datas[_datas[i]];
 			const Pose3D& Tcw = data.first;
 			Pc = Tcw * _mdl;
-			m_cams[_datas[i]].world2Image(Pc, uv);
+			if (m_cams[_datas[i]] == nullptr)
+				continue;
+			m_cams[_datas[i]]->world2Image(Pc, uv);
 			const auto& ob = data.second;
 			_errs[i] = (ob - uv).norm();
 			if (_errs[i] < m_errTh)
@@ -185,8 +200,9 @@ namespace COMMON_LYJ
 		_mdl.setZero();
 		if (_samples.size() < 2)
 			return false;
-		if (!triPoint3DWithPoint2D(m_datas[_samples[0]].first, m_datas[_samples[0]].second, m_cams[_samples[0]],
-			m_datas[_samples[1]].first, m_datas[_samples[1]].second, m_cams[_samples[1]],
+		if (m_cams[_samples[0]] == nullptr || m_cams[_samples[1]] == nullptr ||
+			!triPoint3DWithPoint2D(m_datas[_samples[0]].first, m_datas[_samples[0]].second, *m_cams[_samples[0]],
+			m_datas[_samples[1]].first, m_datas[_samples[1]].second, *m_cams[_samples[1]],
 			_mdl))
 			return false;
 		return true;
@@ -194,4 +210,3 @@ namespace COMMON_LYJ
 
 
 }
-

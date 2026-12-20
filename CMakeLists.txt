@@ -3,6 +3,11 @@ cmake_minimum_required(VERSION 3.20)
 # ################################setting##################################
 # cmake setting
 project(COMMON_LYJ)
+if(SLAM_LYJ_RECONSTRUCTION)
+    include(Reconstruction.cmake)
+    return()
+endif()
+
 if(TARGET COMMON_LYJ)
     message(STATUS "目标 COMMON_LYJ 已存在")
     return()
@@ -13,9 +18,6 @@ set(CMAKE_BUILD_TYPE "Release")
 if(WIN32)
     if(MSVC)
         set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi")
-
-        # set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /O2 /Ob2")
-        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Od /Ob0")
 
         set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /Zi")
 
@@ -41,6 +43,7 @@ set(${PROJECT_NAME}_LIBRARY_OUTPUT_PATH ${CMAKE_SOURCE_DIR}/Output)
 set(${PROJECT_NAME}_CMAKE_FILE)
 set(CMAKE_INSTALL_PREFIX ${CMAKE_SOURCE_DIR}/install)
 option(USE_SQLITE3 "use sqliter3." ON)
+option(COMMON_LYJ_BUILD_EXAMPLE "Build the COMMON_LYJ example" ON)
 
 #load config
 set(SLAM_LYJ_HOME_PATH "${CMAKE_CURRENT_SOURCE_DIR}/")
@@ -92,39 +95,28 @@ endif()
 set(${PROJECT_NAME}_INCLUDE_DIRS)
 set(${PROJECT_NAME}_LIBRARIES)
 set(${PROJECT_NAME}_BINARY_DIRS)
-set(libjpeg-turbo_DIR "D:/SLAM_LYJ/dependencies/libjpeg/lib/cmake/libjpeg-turbo")
-find_package(libjpeg-turbo)
+find_package(libjpeg-turbo CONFIG REQUIRED)
 list(APPEND ${PROJECT_NAME}_LIBRARIES libjpeg-turbo::turbojpeg)
-set(Eigen3_DIR "D:/SLAM_LYJ/dependencies/Eigen/share/eigen3/cmake")
-find_package(Eigen3)
-list(APPEND ${PROJECT_NAME}_INCLUDE_DIRS ${EIGEN3_INCLUDE_DIRS})
-set(OpenCV_DIR "D:/SLAM_LYJ/dependencies/Opencv/lib")
-find_package(OpenCV)
+find_package(Eigen3 CONFIG REQUIRED)
+list(APPEND ${PROJECT_NAME}_LIBRARIES Eigen3::Eigen)
+find_package(OpenCV CONFIG REQUIRED)
 list(APPEND ${PROJECT_NAME}_INCLUDE_DIRS ${OpenCV_INCLUDE_DIRS})
 list(APPEND ${PROJECT_NAME}_LIBRARIES ${OpenCV_LIBS})
-list(APPEND ${PROJECT_NAME}_BINARY_DIRS "D:/SLAM_LYJ/dependencies/Opencv/bin")
 include_directories(${${PROJECT_NAME}_INCLUDE_DIRS})
-set(flann_DIR "D:/SLAM_LYJ/dependencies/flann/lib/cmake/flann")
-find_package(flann)
-list(APPEND ${PROJECT_NAME}_INCLUDE_DIRS "D:/SLAM_LYJ/dependencies/flann/include")
+find_package(flann CONFIG REQUIRED)
 list(APPEND ${PROJECT_NAME}_LIBRARIES flann::flann)
 if(USE_SQLITE3)
-    if(TARGET sqlite3)
-        message("sqlite3 has found!")
-    else()
-        list(APPEND CMAKE_MODULE_PATH "D:/SLAM_LYJ/dependencies/sqlite3")
-        find_package(sqlite3)
-    endif()
-    list(APPEND ${PROJECT_NAME}_LIBRARIES sqlite3::sqlite3)
-    list(APPEND ${PROJECT_NAME}_BINARY_DIRS "${sqlite3_BINARY_DIR}\;")
+    find_package(SQLite3 REQUIRED)
+    list(APPEND ${PROJECT_NAME}_LIBRARIES SQLite::SQLite3)
 endif()
-list(APPEND ${PROJECT_NAME}_BINARY_DIRS "D:/SLAM_LYJ/dependencies/flann/bin\;")
-list(APPEND ${PROJECT_NAME}_BINARY_DIRS "D:/SLAM_LYJ/dependencies/lz4/bin\;")
-list(APPEND ${PROJECT_NAME}_BINARY_DIRS "D:/SLAM_LYJ/dependencies/libjpeg/bin\;")
 
 # ################################code##################################
 set(${PROJECT_NAME}_SRC_FILES)
 GroupFiles(${PROJECT_NAME}_SRC_FILES ${CMAKE_CURRENT_LIST_DIR} ".")
+list(FILTER ${PROJECT_NAME}_SRC_FILES EXCLUDE REGEX "/apps/")
+if(NOT USE_SQLITE3)
+    list(FILTER ${PROJECT_NAME}_SRC_FILES EXCLUDE REGEX "[/\\\\]ColmapIO\\.cpp$")
+endif()
 
 # ################################library##################################
 add_library(${PROJECT_NAME} SHARED ${${PROJECT_NAME}_SRC_FILES})
@@ -153,20 +145,22 @@ if(USE_SQLITE3)
 endif()
 
 # ################################example##################################
-add_executable(${PROJECT_NAME}Bin example/main.cpp)
-target_include_directories(${PROJECT_NAME}Bin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${${PROJECT_NAME}_INCLUDE_DIRS})
-target_link_libraries(${PROJECT_NAME}Bin PRIVATE ${PROJECT_NAME} ${${PROJECT_NAME}_LIBRARIES})
+if(COMMON_LYJ_BUILD_EXAMPLE)
+    add_executable(${PROJECT_NAME}Bin example/main.cpp)
+    target_include_directories(${PROJECT_NAME}Bin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${${PROJECT_NAME}_INCLUDE_DIRS})
+    target_link_libraries(${PROJECT_NAME}Bin PRIVATE ${PROJECT_NAME} ${${PROJECT_NAME}_LIBRARIES})
 
-if(DEFINED ${PROJECT_NAME}_LIBRARY_OUTPUT_PATH)
-    set_target_properties(${PROJECT_NAME}Bin PROPERTIES
-        LIBRARY_OUTPUT_DIRECTORY ${${PROJECT_NAME}_LIBRARY_OUTPUT_PATH}
-        ARCHIVE_OUTPUT_DIRECTORY ${${PROJECT_NAME}_LIBRARY_OUTPUT_PATH}
-        RUNTIME_OUTPUT_DIRECTORY ${${PROJECT_NAME}_LIBRARY_OUTPUT_PATH}
-    )
-endif()
+    if(DEFINED ${PROJECT_NAME}_LIBRARY_OUTPUT_PATH)
+        set_target_properties(${PROJECT_NAME}Bin PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY ${${PROJECT_NAME}_LIBRARY_OUTPUT_PATH}
+            ARCHIVE_OUTPUT_DIRECTORY ${${PROJECT_NAME}_LIBRARY_OUTPUT_PATH}
+            RUNTIME_OUTPUT_DIRECTORY ${${PROJECT_NAME}_LIBRARY_OUTPUT_PATH}
+        )
+    endif()
 
-if(MSVC)
-    set_target_properties(${PROJECT_NAME}Bin PROPERTIES VS_DEBUGGER_ENVIRONMENT "PATH=${${PROJECT_NAME}_BINARY_DIRS}")
+    if(MSVC)
+        set_target_properties(${PROJECT_NAME}Bin PROPERTIES VS_DEBUGGER_ENVIRONMENT "PATH=${${PROJECT_NAME}_BINARY_DIRS}")
+    endif()
 endif()
 
 # ################################install##################################

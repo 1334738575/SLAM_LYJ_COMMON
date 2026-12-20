@@ -4,6 +4,29 @@ namespace COMMON_LYJ
 {
 	ImagePossionSolver::ImagePossionSolver() {};
 	ImagePossionSolver::~ImagePossionSolver() {};
+
+	namespace
+	{
+		bool insideImage(const cv::Mat& _img, const int _x, const int _y)
+		{
+			return _x >= 0 && _x < _img.cols && _y >= 0 && _y < _img.rows;
+		}
+
+		void addColor(const cv::Mat& _img, const int _x, const int _y, Eigen::Vector3d& _ret)
+		{
+			const cv::Vec3b& v3Tmp = _img.at<cv::Vec3b>(_y, _x);
+			for (int i = 0; i < 3; ++i)
+				_ret(i) += v3Tmp(i);
+		}
+
+		void subtractColor(const cv::Mat& _img, const int _x, const int _y, Eigen::Vector3d& _ret)
+		{
+			const cv::Vec3b& v3Tmp = _img.at<cv::Vec3b>(_y, _x);
+			for (int i = 0; i < 3; ++i)
+				_ret(i) -= v3Tmp(i);
+		}
+	}
+
 	void ImagePossionSolver::getDDX(const Eigen::Vector2i& _l, std::vector<Eigen::Triplet<double>>& _vs, bool _updateVs, Eigen::Vector3d& _ddX)
 	{
 		int x = _l(0);
@@ -15,30 +38,26 @@ namespace COMMON_LYJ
 			{
 				_vs.emplace_back(loc2Inds_[y * src_->cols + x], loc2Inds_[y * src_->cols + x], 1);
 			}
-			const cv::Vec3b& v3Tmp = tgt_->at<cv::Vec3b>(y, x);
-			for (int i = 0; i < 3; ++i)
-				_ddX(i) = v3Tmp(i);
+			addColor(*tgt_, x, y, _ddX);
 			return;
 		}
 
 
 		int coeff = 4;
 		auto func = [&](const int& _x, const int& _y)
-		{
-			if (_x >= 0 && _x < src_->cols && _y >= 0 && _y < src_->rows)
 			{
-				if (_updateVs && mask_->at<uchar>(_y, _x) != 0)
+				if (_x >= 0 && _x < src_->cols && _y >= 0 && _y < src_->rows)
 				{
-					_vs.emplace_back(loc2Inds_[y * src_->cols + x], loc2Inds_[_y * src_->cols + _x], -1);
+					if (_updateVs && mask_->at<uchar>(_y, _x) != 0)
+					{
+						_vs.emplace_back(loc2Inds_[y * src_->cols + x], loc2Inds_[_y * src_->cols + _x], -1);
+					}
+					if (mask_->at<uchar>(_y, _x) == 0)
+					{
+						addColor(*tgt_, _x, _y, _ddX);
+					}
 				}
-				if (mask_->at<uchar>(_y, _x) == 0)
-				{
-					const cv::Vec3b& v3Tmp = tgt_->at<cv::Vec3b>(_y, _x);
-					for (int i = 0; i < 3; ++i)
-						_ddX(i) += v3Tmp(i);
-				}
-			}
-		};
+			};
 		int lx = _l(0) - 1;
 		func(lx, y);
 		int rx = _l(0) + 1;
@@ -52,26 +71,24 @@ namespace COMMON_LYJ
 			_vs.emplace_back(loc2Inds_[y * src_->cols + x], loc2Inds_[y * src_->cols + x], coeff);
 		}
 
-		auto funcAdd = [](const cv::Mat& _img, const int& _x, const int& _y, Eigen::Vector3d& _ret)
-		{
-			const cv::Vec3b& v3Tmp = _img.at<cv::Vec3b>(_y, _x);
-			for (int i = 0; i < 3; ++i)
-				_ret(i) -= v3Tmp(i);
-		};
 		auto funcGetLaplas = [&](const cv::Mat& _im, Eigen::Vector3d& _r)
-		{
-			const cv::Vec3b& v3 = _im.at<cv::Vec3b>(y, x);
-			for (int i = 0; i < 3; ++i)
-				_r(i) += (coeff * (int)(v3(i)));
-			funcAdd(_im, lx, y, _r);
-			funcAdd(_im, rx, y, _r);
-			funcAdd(_im, x, uy, _r);
-			funcAdd(_im, x, dy, _r);
+			{
+				const cv::Vec3b& v3 = _im.at<cv::Vec3b>(y, x);
+				for (int i = 0; i < 3; ++i)
+					_r(i) += (coeff * (int)(v3(i)));
+				if (insideImage(_im, lx, y))
+					subtractColor(_im, lx, y, _r);
+				if (insideImage(_im, rx, y))
+					subtractColor(_im, rx, y, _r);
+				if (insideImage(_im, x, uy))
+					subtractColor(_im, x, uy, _r);
+				if (insideImage(_im, x, dy))
+					subtractColor(_im, x, dy, _r);
 
-			//const cv::Vec3d& l = srcLap_.at<cv::Vec3d>(y, x);
-			//for (int i = 0; i < 3; ++i)
-			//	_ddX(i) += l(i);
-		};
+				//const cv::Vec3d& l = srcLap_.at<cv::Vec3d>(y, x);
+				//for (int i = 0; i < 3; ++i)
+				//	_ddX(i) += l(i);
+			};
 		Eigen::Vector3d rrrSrc = Eigen::Vector3d::Zero();
 		Eigen::Vector3d rrrTgt = Eigen::Vector3d::Zero();
 		funcGetLaplas(*src_, rrrSrc);
@@ -88,14 +105,23 @@ namespace COMMON_LYJ
 	{
 		vs_.clear();
 		loc2Inds_.clear();
+		src_ = nullptr;
+		tgt_ = nullptr;
+		mask_ = nullptr;
 		if (_src.empty() || _tgt.empty())
+			return;
+		if (_src.type() != CV_8UC3 || _tgt.type() != CV_8UC3)
 			return;
 		int sh = _src.rows;
 		int sw = _src.cols;
 		int th = _tgt.rows;
 		int tw = _tgt.cols;
-		src_ = &_src;
+		if (sh <= 0 || sw <= 0 || sh > th || sw > tw)
+			return;
 		cv::Rect rect(_center.x - sw / 2, _center.y - sh / 2, sw, sh);
+		cv::Rect tgtRect(0, 0, tw, th);
+		if ((rect & tgtRect) != rect)
+			return;
 		cv::Mat tgt = _tgt(rect);
 		tgt_ = &tgt;
 		//tgt_->setTo(cv::Scalar(0, 0, 0));
@@ -104,14 +130,26 @@ namespace COMMON_LYJ
 		//cv::Mat maskSrc = _src(rectSrc);
 		//src_->setTo(cv::Scalar(100, 100, 100));
 		//maskSrc.setTo(cv::Scalar(255, 255, 255));
+		cv::Mat workingMask;
 		if (_mask.empty()) {
 			_mask = cv::Mat(_src.rows, _src.cols, CV_8UC1);
 			_mask.setTo(0);
-			cv::Rect rect2(1, 1, sw-2, sh-2);
-			cv::Mat mask2 = _mask(rect2);
-			mask2.setTo(255);
+			if (sw > 2 && sh > 2)
+			{
+				cv::Rect rect2(1, 1, sw - 2, sh - 2);
+				cv::Mat mask2 = _mask(rect2);
+				mask2.setTo(255);
+			}
 		}
-		mask_ = &_mask;
+		if (_mask.size() != _src.size() || _mask.type() != CV_8UC1)
+			return;
+		_mask.copyTo(workingMask);
+		workingMask.row(0).setTo(0);
+		workingMask.row(sh - 1).setTo(0);
+		workingMask.col(0).setTo(0);
+		workingMask.col(sw - 1).setTo(0);
+		src_ = &_src;
+		mask_ = &workingMask;
 		center_ = _center;
 		//cv::Laplacian(*src_, srcLap_, CV_64F, 3, 1, 0, cv::BORDER_DEFAULT);
 		//cv::Laplacian(*tgt_, tgtLap_, CV_64F, 3, 1, 0, cv::BORDER_DEFAULT);
@@ -143,7 +181,7 @@ namespace COMMON_LYJ
 			Xs_[i].resize(cnt);
 			Xs_[i].setZero();
 		}
-		vs_.reserve(cnt * cnt);
+		vs_.reserve(static_cast<size_t>(cnt) * 5);
 
 		Eigen::Vector3d ddX;
 		for (int i = 0; i < cnt; ++i)
@@ -155,20 +193,28 @@ namespace COMMON_LYJ
 		}
 
 		if (!solve())
+		{
+			src_ = nullptr;
+			tgt_ = nullptr;
+			mask_ = nullptr;
 			return;
+		}
 
 		for (int i = 0; i < cnt; ++i)
 		{
 			auto& v3 = tgt.at<cv::Vec3b>(Locs[i](1), Locs[i](0));
-			for (int j = 0; j < 3; ++j) 
+			for (int j = 0; j < 3; ++j)
 			{
 				int x = Xs_[j](i) > 255 ? 255 : Xs_[j](i);
-				x = x < 0 ? 0: x;
+				x = x < 0 ? 0 : x;
 				//if (x > 255 || x < 0)
 				//	std::cout << " 1111" << std::endl;
 				v3(j) = (uchar)x;
 			}
 		}
+		src_ = nullptr;
+		tgt_ = nullptr;
+		mask_ = nullptr;
 		//cv::imshow("tgt2", tgt);
 		//cv::waitKey();
 	}

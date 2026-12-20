@@ -4,6 +4,9 @@
 #define EIGEN_NO_DEBUG
 
 // stl
+#include <climits>
+#include <cstdint>
+#include <functional>
 #include <iostream>
 #include <vector>
 #include <map>
@@ -48,15 +51,11 @@ typedef Eigen::Matrix<float, 3, 4> Matrix3x4f;
 #endif // USEBOOST
 
 // export, SLAM_LYJ_API_EXPORTS can been defined in CMakeLists.txt: target_compile_definitions(SLAM_LYJ PRIVATE SLAM_LYJ_API_EXPORTS)
-#ifdef WIN32
-#ifdef _MSC_VER
+#if defined(WIN32) && defined(_MSC_VER) && !defined(COMMON_LYJ_STATIC)
 #ifdef SLAM_LYJ_API_EXPORTS
 #define SLAM_LYJ_API __declspec(dllexport)
 #else
 #define SLAM_LYJ_API __declspec(dllimport)
-#endif
-#else
-#define SLAM_LYJ_API
 #endif
 #else
 #define SLAM_LYJ_API

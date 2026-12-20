@@ -170,9 +170,9 @@ namespace COMMON_LYJ
         }
         //¶ËµãÎ»×Ë±ä»»
         static Line2<TYPE> transformPoint(const Pose2D& _T, const Line2<TYPE>& _l) {
-            Eigen::Vector2d sp = _l.ps.block(0, 0, 2, 1).cast<double>();
+            Eigen::Vector2d sp = _l.ps.block(0, 0, 2, 1).template cast<double>();
             Eigen::Vector2d spN = _T * sp;
-            Eigen::Vector2d ep = _l.ps.block(2, 0, 2, 1).cast<double>();
+            Eigen::Vector2d ep = _l.ps.block(2, 0, 2, 1).template cast<double>();
             Eigen::Vector2d epN = _T * ep;
             return Line2(spN.cast<TYPE>(), epN.cast<TYPE>());
         }

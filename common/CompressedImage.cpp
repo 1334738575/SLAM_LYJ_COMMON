@@ -1,8 +1,9 @@
-#include "CompressedImage.h"
+ï»¿#include "CompressedImage.h"
 //#include <opencv2/opencv.hpp>
 #include <opencv2/imgproc.hpp>
-#include "IO/BaseIO.h"
+#include "IO/BaseIO2.h"
 #include <turbojpeg.h>
+#include <iostream>
 
 namespace COMMON_LYJ
 {
@@ -15,13 +16,13 @@ namespace COMMON_LYJ
 	bool CompressedImage::compress(const unsigned char* _data, const int _w, const int _h, const int _c, const int _quality)
 	{
         if (_quality < 1 || _quality > 100) {
-            throw std::runtime_error("Ñ¹ËõÖÊÁ¿ĞèÔÚ1-100Ö®¼ä");
+            throw std::runtime_error("å‹ç¼©è´¨é‡éœ€åœ¨1-100ä¹‹é—´");
             return false;
         }
 
         tjhandle tjCompressor = tjInitCompress();
         if (!tjCompressor) {
-            throw std::runtime_error("³õÊ¼»¯libjpeg-turboÑ¹ËõÆ÷Ê§°Ü");
+            throw std::runtime_error("åˆå§‹åŒ–libjpeg-turboå‹ç¼©å™¨å¤±è´¥");
             return false;
         }
 
@@ -33,12 +34,12 @@ namespace COMMON_LYJ
         unsigned long jpegSize = 0;
         int width = w_;
         int height = h_;
-        int pitch = w_ * c_; // Ã¿ĞĞ×Ö½ÚÊı
+        int pitch = w_ * c_; // æ¯è¡Œå­—èŠ‚æ•°
         int pixelFormat;
         const unsigned char* srcData = _data;
-        int subsamp; // É«¶È²ÉÑùÄ£Ê½£¨»Ò¶ÈÍ¼×¨ÓÃ£©
+        int subsamp; // è‰²åº¦é‡‡æ ·æ¨¡å¼ï¼ˆç°åº¦å›¾ä¸“ç”¨ï¼‰
 
-        // ´¦Àí»Ò¶ÈÍ¼/²ÊÉ«Í¼
+        // å¤„ç†ç°åº¦å›¾/å½©è‰²å›¾
         if (c_ == 1) {
             pixelFormat = TJPF_GRAY;
             subsamp = TJSAMP_GRAY;
@@ -49,30 +50,30 @@ namespace COMMON_LYJ
         }
         else {
             tjDestroy(tjCompressor);
-            throw std::runtime_error("½öÖ§³Ö1Í¨µÀ£¨»Ò¶È£©/3Í¨µÀ£¨²ÊÉ«£©Mat");
+            throw std::runtime_error("ä»…æ”¯æŒ1é€šé“ï¼ˆç°åº¦ï¼‰/3é€šé“ï¼ˆå½©è‰²ï¼‰Mat");
         }
 
-        // ºËĞÄÑ¹ËõAPI
+        // æ ¸å¿ƒå‹ç¼©API
         int ret = tjCompress2(
             tjCompressor,
-            srcData,        // ÊäÈëÏñËØÊı¾İ
-            width,          // ¿í¶È
-            pitch,          // Ã¿ĞĞ×Ö½ÚÊı£¨pitch£©
-            height,         // ¸ß¶È
-            pixelFormat,    // ÏñËØ¸ñÊ½£¨»Ò¶È/TJPF_GRAY£¬²ÊÉ«/TJPF_RGB£©
-            &jpegBuf,       // Êä³öJPEG»º³åÇø£¨ÓÉturbojpeg·ÖÅä£©
-            &jpegSize,      // Êä³öJPEGÊı¾İ³¤¶È
-            subsamp,     // É«¶È²ÉÑù£¨420Ñ¹ËõÂÊ×î¸ß£¬444»­ÖÊ×îºÃ£©
-            _quality,        // Ñ¹ËõÖÊÁ¿
-            TJFLAG_FASTDCT  // ¿ìËÙDCT£¨ÎşÉüÉÙÁ¿»­ÖÊÌáÉıËÙ¶È£©
+            srcData,        // è¾“å…¥åƒç´ æ•°æ®
+            width,          // å®½åº¦
+            pitch,          // æ¯è¡Œå­—èŠ‚æ•°ï¼ˆpitchï¼‰
+            height,         // é«˜åº¦
+            pixelFormat,    // åƒç´ æ ¼å¼ï¼ˆç°åº¦/TJPF_GRAYï¼Œå½©è‰²/TJPF_RGBï¼‰
+            &jpegBuf,       // è¾“å‡ºJPEGç¼“å†²åŒºï¼ˆç”±turbojpegåˆ†é…ï¼‰
+            &jpegSize,      // è¾“å‡ºJPEGæ•°æ®é•¿åº¦
+            subsamp,     // è‰²åº¦é‡‡æ ·ï¼ˆ420å‹ç¼©ç‡æœ€é«˜ï¼Œ444ç”»è´¨æœ€å¥½ï¼‰
+            _quality,        // å‹ç¼©è´¨é‡
+            TJFLAG_FASTDCT  // å¿«é€ŸDCTï¼ˆç‰ºç‰²å°‘é‡ç”»è´¨æå‡é€Ÿåº¦ï¼‰
         );
 
         if (ret != 0) {
             tjDestroy(tjCompressor);
-            throw std::runtime_error("JPEGÑ¹ËõÊ§°Ü£º" + std::string(tjGetErrorStr()));
+            throw std::runtime_error("JPEGå‹ç¼©å¤±è´¥ï¼š" + std::string(tjGetErrorStr()));
         }
 
-        // ¿½±´JPEGÊı¾İµ½vector²¢ÊÍ·Åturbojpeg»º³åÇø
+        // æ‹·è´JPEGæ•°æ®åˆ°vectorå¹¶é‡Šæ”¾turbojpegç¼“å†²åŒº
         binData_.resize(jpegSize);
         memcpy(binData_.data(), jpegBuf, jpegSize);
 
@@ -85,7 +86,7 @@ namespace COMMON_LYJ
     {
         if (_img.empty())
         {
-            throw std::runtime_error("ÊäÈëMatÊı¾İÎª¿Õ");
+            throw std::runtime_error("è¾“å…¥Matæ•°æ®ä¸ºç©º");
             return false;
         }
         if (_img.type() == CV_8UC3)
@@ -100,7 +101,7 @@ namespace COMMON_LYJ
         }
         else
         {
-            throw std::runtime_error("ÊäÈëMatÀàĞÍ´íÎó");
+            throw std::runtime_error("è¾“å…¥Matç±»å‹é”™è¯¯");
             return false;
         }
         return true;
@@ -108,20 +109,20 @@ namespace COMMON_LYJ
     bool CompressedImage::decompress(std::vector<unsigned char>& _data, int& _w, int& _h, int& _c) const
     {
         if (binData_.empty()) {
-            throw std::runtime_error("ÊäÈëJPEGÊı¾İÎª¿Õ");
+            throw std::runtime_error("è¾“å…¥JPEGæ•°æ®ä¸ºç©º");
             return false;
         }
 
         tjhandle tjDecompressor = tjInitDecompress();
         if (!tjDecompressor) {
-            throw std::runtime_error("³õÊ¼»¯libjpeg-turbo½âÑ¹Æ÷Ê§°Ü");
+            throw std::runtime_error("åˆå§‹åŒ–libjpeg-turboè§£å‹å™¨å¤±è´¥");
             return false;
         }
 
         _w = w_;
         _h = h_;
         _c = _c;
-        // µÚÒ»²½£º»ñÈ¡JPEGÍ·ĞÅÏ¢£¨¿í¸ß¡¢¸ñÊ½µÈ£©
+        // ç¬¬ä¸€æ­¥ï¼šè·å–JPEGå¤´ä¿¡æ¯ï¼ˆå®½é«˜ã€æ ¼å¼ç­‰ï¼‰
         int jpegSubsamp, jpegColorspace;
         int ret = tjDecompressHeader3(
             tjDecompressor,
@@ -134,11 +135,11 @@ namespace COMMON_LYJ
         );
         if (ret != 0) {
             tjDestroy(tjDecompressor);
-            throw std::runtime_error("½âÎöJPEGÍ·Ê§°Ü£º" + std::string(tjGetErrorStr()));
+            throw std::runtime_error("è§£æJPEGå¤´å¤±è´¥ï¼š" + std::string(tjGetErrorStr()));
             return false;
         }
 
-        // µÚ¶ş²½£º½âÑ¹ËõÎªÏñËØÊı¾İ£¨ÓÅÏÈ½âÑ¹ÎªRGB/»Ò¶È£©
+        // ç¬¬äºŒæ­¥ï¼šè§£å‹ç¼©ä¸ºåƒç´ æ•°æ®ï¼ˆä¼˜å…ˆè§£å‹ä¸ºRGB/ç°åº¦ï¼‰
         int pixelFormat = (jpegColorspace == TJCS_GRAY) ? TJPF_GRAY : TJPF_RGB;
         _c = (pixelFormat == TJPF_GRAY) ? 1 : 3;
         int pitch = w_ * c_;
@@ -153,11 +154,11 @@ namespace COMMON_LYJ
             pitch,
             h_,
             pixelFormat,
-            TJFLAG_FASTDCT // ¿ìËÙÄæDCT TJFLAG_FASTDCT
+            TJFLAG_FASTDCT // å¿«é€Ÿé€†DCT TJFLAG_FASTDCT
         );
         if (ret != 0) {
             tjDestroy(tjDecompressor);
-            throw std::runtime_error("JPEG½âÑ¹ËõÊ§°Ü£º" + std::string(tjGetErrorStr()));
+            throw std::runtime_error("JPEGè§£å‹ç¼©å¤±è´¥ï¼š" + std::string(tjGetErrorStr()));
             return false;
         }
 
@@ -167,20 +168,20 @@ namespace COMMON_LYJ
     bool CompressedImage::decompressCVMat(cv::Mat& _img) const
     {
         if (binData_.empty()) {
-            throw std::runtime_error("ÊäÈëJPEGÊı¾İÎª¿Õ");
+            throw std::runtime_error("è¾“å…¥JPEGæ•°æ®ä¸ºç©º");
             return false;
         }
 
         tjhandle tjDecompressor = tjInitDecompress();
         if (!tjDecompressor) {
-            throw std::runtime_error("³õÊ¼»¯libjpeg-turbo½âÑ¹Æ÷Ê§°Ü");
+            throw std::runtime_error("åˆå§‹åŒ–libjpeg-turboè§£å‹å™¨å¤±è´¥");
             return false;
         }
 
         int w;
         int h;
         int c;
-        // µÚÒ»²½£º»ñÈ¡JPEGÍ·ĞÅÏ¢£¨¿í¸ß¡¢¸ñÊ½µÈ£©
+        // ç¬¬ä¸€æ­¥ï¼šè·å–JPEGå¤´ä¿¡æ¯ï¼ˆå®½é«˜ã€æ ¼å¼ç­‰ï¼‰
         int jpegSubsamp, jpegColorspace;
         int ret = tjDecompressHeader3(
             tjDecompressor,
@@ -193,11 +194,11 @@ namespace COMMON_LYJ
         );
         if (ret != 0) {
             tjDestroy(tjDecompressor);
-            throw std::runtime_error("½âÎöJPEGÍ·Ê§°Ü£º" + std::string(tjGetErrorStr()));
+            throw std::runtime_error("è§£æJPEGå¤´å¤±è´¥ï¼š" + std::string(tjGetErrorStr()));
             return false;
         }
 
-        // µÚ¶ş²½£º½âÑ¹ËõÎªÏñËØÊı¾İ£¨ÓÅÏÈ½âÑ¹ÎªRGB/»Ò¶È£©
+        // ç¬¬äºŒæ­¥ï¼šè§£å‹ç¼©ä¸ºåƒç´ æ•°æ®ï¼ˆä¼˜å…ˆè§£å‹ä¸ºRGB/ç°åº¦ï¼‰
         int pixelFormat = (jpegColorspace == TJCS_GRAY) ? TJPF_GRAY : TJPF_RGB;
         c = (pixelFormat == TJPF_GRAY) ? 1 : 3;
         int pitch = w_ * c_;
@@ -207,7 +208,7 @@ namespace COMMON_LYJ
             _img = cv::Mat(h_, w_, CV_8UC1);
         else
         {
-            throw std::runtime_error("Í¨µÀ´íÎó");
+            throw std::runtime_error("é€šé“é”™è¯¯");
             return false;
         }
 
@@ -220,16 +221,16 @@ namespace COMMON_LYJ
             pitch,
             h_,
             pixelFormat,
-            TJFLAG_FASTDCT // ¿ìËÙÄæDCT TJFLAG_FASTDCT
+            TJFLAG_FASTDCT // å¿«é€Ÿé€†DCT TJFLAG_FASTDCT
         );
         if (ret != 0) {
             tjDestroy(tjDecompressor);
-            throw std::runtime_error("JPEG½âÑ¹ËõÊ§°Ü£º" + std::string(tjGetErrorStr()));
+            throw std::runtime_error("JPEGè§£å‹ç¼©å¤±è´¥ï¼š" + std::string(tjGetErrorStr()));
             return false;
         }
 
 
-        // ×ª»»Îªcv::Mat£¨²ÊÉ«Í¼ĞèRGB¡úBGR£©
+        // è½¬æ¢ä¸ºcv::Matï¼ˆå½©è‰²å›¾éœ€RGBâ†’BGRï¼‰
         if (c_ == 3) {
             cv::cvtColor(_img, _img, cv::COLOR_RGB2BGR);
         }
@@ -242,7 +243,7 @@ namespace COMMON_LYJ
     {
         std::ofstream out_file(_path, std::ios::binary);
         if (!out_file.is_open()) {
-            std::cout << "´ò¿ªÎÄ¼şÊ§°Ü£º" << _path << std::endl;
+            std::cout << "æ‰“å¼€æ–‡ä»¶å¤±è´¥ï¼š" << _path << std::endl;
             return false;
         }
         out_file.write(reinterpret_cast<const char*>(binData_.data()), binData_.size());
@@ -252,32 +253,32 @@ namespace COMMON_LYJ
 
     bool CompressedImage::readJPG(std::string _path)
     {
-        // 1. ¶ÁÈ¡ JPG ÎÄ¼şµ½ÄÚ´æ»º³åÇø
+        // 1. è¯»å– JPG æ–‡ä»¶åˆ°å†…å­˜ç¼“å†²åŒº
         std::ifstream in_file(_path, std::ios::binary | std::ios::ate);
         if (!in_file.is_open()) {
-            std::cout << "´ò¿ª JPG ÎÄ¼şÊ§°Ü£º" << _path << std::endl;
+            std::cout << "æ‰“å¼€ JPG æ–‡ä»¶å¤±è´¥ï¼š" << _path << std::endl;
             return false;
         }
 
-        // »ñÈ¡ÎÄ¼ş´óĞ¡²¢·ÖÅä»º³åÇø
+        // è·å–æ–‡ä»¶å¤§å°å¹¶åˆ†é…ç¼“å†²åŒº
         std::streamsize file_size = in_file.tellg();
         in_file.seekg(0, std::ios::beg);
         binData_.resize(file_size);
         if (!in_file.read(reinterpret_cast<char*>(binData_.data()), file_size)) {
-            std::cout << "¶ÁÈ¡ JPG ÎÄ¼şÊı¾İÊ§°Ü" << std::endl;
+            std::cout << "è¯»å– JPG æ–‡ä»¶æ•°æ®å¤±è´¥" << std::endl;
             in_file.close();
             return false;
         }
         in_file.close();
 
-        // 2. ´´½¨ TurboJPEG ½âÂëÆ÷¾ä±ú
+        // 2. åˆ›å»º TurboJPEG è§£ç å™¨å¥æŸ„
         tjhandle tj_handle = tjInitDecompress();
         if (tj_handle == nullptr) {
-            std::cout << "´´½¨ TurboJPEG ½âÂëÆ÷Ê§°Ü£º" << tjGetErrorStr() << std::endl;
+            std::cout << "åˆ›å»º TurboJPEG è§£ç å™¨å¤±è´¥ï¼š" << tjGetErrorStr() << std::endl;
             return false;
         }
 
-        // 3. ÏÈ»ñÈ¡ JPG ÎÄ¼şµÄ»ù±¾ĞÅÏ¢£¨¿í¡¢¸ß¡¢×Ó²ÉÑù¡¢¸ñÊ½£©
+        // 3. å…ˆè·å– JPG æ–‡ä»¶çš„åŸºæœ¬ä¿¡æ¯ï¼ˆå®½ã€é«˜ã€å­é‡‡æ ·ã€æ ¼å¼ï¼‰
         int subsamp, colorspace;
         int ret = tjDecompressHeader3(tj_handle,
             binData_.data(),
@@ -287,12 +288,13 @@ namespace COMMON_LYJ
             &subsamp,
             &colorspace);
         if (ret != 0) {
-            std::cout << "½âÎö JPG Í·²¿Ê§°Ü£º" << tjGetErrorStr() << std::endl;
+            std::cout << "è§£æ JPG å¤´éƒ¨å¤±è´¥ï¼š" << tjGetErrorStr() << std::endl;
             tjDestroy(tj_handle);
             return false;
         }
         int pixelFormat = (colorspace == TJCS_GRAY) ? TJPF_GRAY : TJPF_RGB;
         c_ = (pixelFormat == TJPF_GRAY) ? 1 : 3;
+        tjDestroy(tj_handle);
 
         return true;
     }
@@ -301,13 +303,13 @@ namespace COMMON_LYJ
 
     void CompressedImage::write_binary(std::ofstream& os) const
     {
-        COMMON_LYJ::writeBinDatas<const int&, const int&, const int&, const std::vector<unsigned char>&>(os, w_, h_, c_, binData_);
+        COMMON_LYJ2::writeBinDatas<const int&, const int&, const int&, const std::vector<unsigned char>&>(os, w_, h_, c_, binData_);
         //std::cout << "write: " << w_ << " " << h_ << " " << c_ << " " << binData_.size() << std::endl;
         return;
     }
     void CompressedImage::read_binary(std::ifstream& is)
     {
-        COMMON_LYJ::readBinDatas<int, int, int, std::vector<unsigned char>>(is, w_, h_, c_, binData_);
+        COMMON_LYJ2::readBinDatas<int, int, int, std::vector<unsigned char>>(is, w_, h_, c_, binData_);
         //std::cout << "read: " << w_ << " " << h_ << " " << c_ << " " << binData_.size() << std::endl;
         return;
     }

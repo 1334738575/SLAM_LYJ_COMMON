@@ -5,6 +5,9 @@
 #include "base/Base.h"
 #include <opencv2/opencv.hpp>
 #include <Eigen/Sparse>
+#if defined(SLAM_LYJ_USE_MKL_PARDISO) && SLAM_LYJ_USE_MKL_PARDISO
+#include <Eigen/PardisoSupport>
+#endif
 
 
 namespace COMMON_LYJ
@@ -53,8 +56,11 @@ namespace COMMON_LYJ
 			//			std::cout << " 111" << std::endl;
 			//	}
 			//}
+#if defined(SLAM_LYJ_USE_MKL_PARDISO) && SLAM_LYJ_USE_MKL_PARDISO
+			Eigen::PardisoLDLT<Eigen::SparseMatrix<double>> solver;
+#else
 			Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver;
-			Eigen::FullPivLU<Eigen::MatrixXd> solver2;
+#endif
 			solver.compute(A_);
 			if (solver.info() != Eigen::Success) {
 				std::cout << "failed!" << std::endl;
@@ -88,7 +94,6 @@ namespace COMMON_LYJ
 
 		void possionSolve(cv::Mat& _src, cv::Mat& _tgt, cv::Mat& _mask, cv::Point2i& _center);
 
-		// Í¨¹ý PossionSolver ¼Ì³Ð
 		void getDDX(const Eigen::Vector2i& _l, std::vector<Eigen::Triplet<double>>& _vs, bool _updateVs, Eigen::Vector3d& _ddX) override;
 
 	private:
@@ -103,7 +108,6 @@ namespace COMMON_LYJ
 
 
 }
-
 
 
 

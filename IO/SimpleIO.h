@@ -10,7 +10,11 @@
 
 namespace COMMON_LYJ
 {
+    SLAM_LYJ_API bool readCameraFile(const std::string& path, CameraType requested,
+                                    CameraType& resolved, std::vector<double>& params);
+    enum class PoseLayout { Matrix3x4, RotationThenTranslation };
     SLAM_LYJ_API bool readT34(const std::string& _file, Pose3D& _T);
+    SLAM_LYJ_API bool readT34(const std::string& path, Pose3D& pose, PoseLayout flatLayout);
     SLAM_LYJ_API bool writeT34(const std::string& _file, const Pose3D& _T);
     SLAM_LYJ_API bool writePinCamera(const std::string& _filename, const PinholeCamera& _cam);
     SLAM_LYJ_API bool readPinCamera(const std::string& _filename, PinholeCamera& _cam);

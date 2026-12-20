@@ -1,4 +1,4 @@
-#ifndef SLAM_LYJ_RANSAC_H
+Ôªø#ifndef SLAM_LYJ_RANSAC_H
 #define SLAM_LYJ_RANSAC_H
 
 #include "base/Base.h"
@@ -39,7 +39,7 @@ namespace COMMON_LYJ
 			double bestRatio = m_stopRatio / 2;
 			std::vector<std::vector<int>> allSamples(m_maxIterNum, std::vector<int>(m_minInlineNum, -1));
 			generateAllSamples(dataSize, m_minInlineNum, allSamples);
-			//ø…“‘≤¢––ªØ£¨ªÚ’ﬂƒ⁄≤ø≤¢––ªØ
+			//ÂèØ‰ª•Âπ∂Ë°åÂåñÔºåÊàñËÄÖÂÜÖÈÉ®Âπ∂Ë°åÂåñ
 			for (int i = 0; i < m_maxIterNum; ++i) {
 				const std::vector<int>& inds = allSamples[i];
 				if (inds[0] == -1)
@@ -104,7 +104,7 @@ namespace COMMON_LYJ
 
 
 
-	class RANSACLine3f : public RANSAC<Eigen::Vector3f, float, Line3f>
+	class SLAM_LYJ_API RANSACLine3f : public RANSAC<Eigen::Vector3f, float, Line3f>
 	{
 	public:
 		RANSACLine3f(const double _errTh, const double _lenTh,
@@ -158,14 +158,13 @@ namespace COMMON_LYJ
 			double bestRatio = 0;
 			std::vector<std::vector<int>> allSamples(m_maxIterNum, std::vector<int>(m_minNum2Solve, -1));
 			generateAllSamples(dataSize, m_minNum2Solve, allSamples);
-			//ø…“‘≤¢––ªØ£¨ªÚ’ﬂƒ⁄≤ø≤¢––ªØ
+			//ÂèØ‰ª•Âπ∂Ë°åÂåñÔºåÊàñËÄÖÂÜÖÈÉ®Âπ∂Ë°åÂåñ
 			std::vector<ERRORTYPE> errs(dataSize);
 			std::vector<bool> bInlines(dataSize, false);
 			MODULE mdl;
 			int bestI = -1;
 			for (int i = 0; i < m_maxIterNum; ++i) {
-				//const std::vector<int>& inds = allSamples[i]; 
-				std::vector<int> inds{ 0,1,2,3 };
+				const std::vector<int>& inds = allSamples[i];
 				if (inds[0] == -1)
 					continue;
 				double rat = runOnce(_datas, inds, errs, bInlines, mdl);
@@ -209,7 +208,7 @@ namespace COMMON_LYJ
 	};
 
 
-	class RANSACLine3DWithLine2D : public RANSACWithInd<double, Eigen::Matrix<double, 6, 1>>
+	class SLAM_LYJ_API RANSACLine3DWithLine2D : public RANSACWithInd<double, Eigen::Matrix<double, 6, 1>>
 	{
 	public:
 		using T = double;
@@ -259,7 +258,7 @@ namespace COMMON_LYJ
 	};
 
 
-	class RANSACPoint3DWithPoint2D : public RANSACWithInd<double, Eigen::Vector3d>
+	class SLAM_LYJ_API RANSACPoint3DWithPoint2D : public RANSACWithInd<double, Eigen::Vector3d>
 	{
 	public:
 		using T = double;
@@ -267,7 +266,7 @@ namespace COMMON_LYJ
 	public:
 		//Tcw
 		RANSACPoint3DWithPoint2D(const std::vector<std::pair<Pose3D, Eigen::Vector2d>>& _datas,
-			const std::vector<PinholeCamera>& _cams,
+			const std::vector<const CameraModule*>& _cams,
 			T _errTh,
 			const double _preInlineRatio, const int _minNum2Solve,
 			const int _maxIterNum = INT32_MAX, const double _dstSampleRatioTh = 0.99, const double _minRatio = 0.6)
@@ -276,11 +275,22 @@ namespace COMMON_LYJ
 			m_funcCalErrs = std::bind(&RANSACPoint3DWithPoint2D::calErr, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
 			m_funcCalModule = std::bind(&RANSACPoint3DWithPoint2D::calMdl, this, std::placeholders::_1, std::placeholders::_2);
 		}
-		~RANSACPoint3DWithPoint2D() {};
+        RANSACPoint3DWithPoint2D(const std::vector<std::pair<Pose3D, Eigen::Vector2d>>& data,
+            const std::vector<PinholeCamera>& cameras, T threshold,
+            double prior, int minSamples, int maxIterations = INT32_MAX,
+            double confidence = 0.99, double minRatio = 0.6)
+            : RANSACPoint3DWithPoint2D(data, std::vector<const CameraModule*>{}, threshold,
+                prior, minSamples, maxIterations, confidence, minRatio)
+        {
+            ownedCameras_ = cameras;
+            for (const auto& camera : ownedCameras_)
+                m_cams.push_back(&camera);
+        }
+        ~RANSACPoint3DWithPoint2D() {};
 
 		static bool triPoint3DWithPoint2D(
-			const Pose3D& _Tcw1, const Eigen::Vector2d& _p2d1, const PinholeCamera& _cam1,
-			const Pose3D& _Tcw2, const Eigen::Vector2d& _p2d2, const PinholeCamera& _cam2,
+			const Pose3D& _Tcw1, const Eigen::Vector2d& _p2d1, const CameraModule& _cam1,
+			const Pose3D& _Tcw2, const Eigen::Vector2d& _p2d2, const CameraModule& _cam2,
 			MDL& _p3d
 		);
 
@@ -292,7 +302,8 @@ namespace COMMON_LYJ
 	protected:
 		T m_errTh = 1;
 		std::vector<std::pair<Pose3D, Eigen::Vector2d>> m_datas;//Tcw, p2d
-		std::vector<PinholeCamera> m_cams;
+		std::vector<PinholeCamera> ownedCameras_;
+		std::vector<const CameraModule*> m_cams;
 	};
 
 }

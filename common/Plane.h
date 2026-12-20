@@ -2,7 +2,7 @@
 #define SLAM_LYJ_PLANE_H
 #include "base/Base.h"
 #include "base/Pose.h"
-#include "common/line.h"
+#include "common/Line.h"
 
 namespace COMMON_LYJ
 {

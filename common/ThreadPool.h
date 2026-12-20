@@ -1,11 +1,15 @@
 #ifndef SLAM_LYJ_THREADPOOL_H
 #define SLAM_LYJ_THREADPOOL_H
 
-#include "base/Base.h"
-#include <thread>
-#include <functional>
 #include <condition_variable>
+#include <cstdint>
+#include <functional>
 #include <mutex>
+#include <queue>
+#include <thread>
+#include <vector>
+
+#include "base/Base.h"
 
 namespace COMMON_LYJ
 {
@@ -18,30 +22,30 @@ namespace COMMON_LYJ
     {
     private:
         /* data */
-        std::queue<Task>* m_tasks = nullptr;
-        std::condition_variable* m_con = nullptr;
-        std::mutex* m_mtx = nullptr;
         int m_id = -1;
-        bool m_toFinish = false;
-        bool m_isFinish = false;
-        std::mutex m_mtx2;
 
-        std::queue<Task> m_taskFors;
-        std::condition_variable m_conFor;
-        std::mutex m_mtxFor;
+        std::queue<Task>* m_tasks = nullptr;
+        std::condition_variable* m_taskCon = nullptr;
+        std::condition_variable* m_doneCon = nullptr;
+        std::mutex* m_mtx = nullptr;
+        bool* m_stopping = nullptr;
+        int* m_activeTasks = nullptr;
+        std::thread m_worker;
     public:
         Thread(/* args */) = delete;
 
-        Thread(std::queue<Task>* _tasks, std::condition_variable* _con, std::mutex* _mtx, const int _id);
+        Thread(std::queue<Task>* _tasks,
+            std::condition_variable* _taskCon,
+            std::condition_variable* _doneCon,
+            std::mutex* _mtx,
+            bool* _stopping,
+            int* _activeTasks,
+            const int _id);
         ~Thread();
 
         void start();
         int getIdInner();
-        void finish();
-
-        void run(TaskFor _task, uint64_t _s, uint64_t _e);
-        void runWithId(TaskForWithId _task, uint64_t _s, uint64_t _e, uint32_t _id);
-        void addTask(Task _task);
+        void join();
     };
 
 
@@ -52,10 +56,13 @@ namespace COMMON_LYJ
     private:
         /* data */
         std::condition_variable m_con;
+        std::condition_variable m_doneCon;
         std::mutex m_mtx;
         std::queue<Task> m_tasks;
         int m_threadNum = -1;
         int m_maxThreadNum = -1;
+        int m_activeTasks = 0;
+        bool m_stopping = false;
         std::vector<Thread*> m_thds;
     public:
         ThreadPool(/* args */) = delete;
