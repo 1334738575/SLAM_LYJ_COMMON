@@ -12,6 +12,12 @@
 #include <string>
 #include <vector>
 
+#if defined(_MSC_VER)
+#define SLAM_LYJ_CAMERA_FORCEINLINE __forceinline
+#else
+#define SLAM_LYJ_CAMERA_FORCEINLINE inline
+#endif
+
 namespace COMMON_LYJ
 {
     enum CameraType { DEFAULT = 0, PINHOLE = 1, FISHEYE = 2 };
@@ -32,19 +38,109 @@ namespace COMMON_LYJ
         virtual ~CameraModule() = default;
 
         virtual std::shared_ptr<CameraModule> clone() const = 0;
-        virtual void world2Image(const Eigen::Vector3d&, Eigen::Vector2d&) const = 0;
-        virtual void world2Image(const Eigen::Vector3f&, Eigen::Vector2f&) const = 0;
-        virtual void world2Image(const Eigen::Vector3d&, double&, double&) const = 0;
-        virtual void image2World(const Eigen::Vector2d&, double, Eigen::Vector3d&) const = 0;
-        virtual void image2World(double, double, double, Eigen::Vector3d&) const = 0;
-        virtual void image2World(float, float, float, Eigen::Vector3f&) const = 0;
-        virtual void image2World(const Eigen::Vector3d&, Eigen::Vector3d&) const = 0;
-        virtual void image2Ray(double, double, Eigen::Vector3d&) const = 0;
-        virtual Eigen::Matrix3d getK() const = 0;
-        virtual const double& fx() const = 0; virtual const double& fy() const = 0;
-        virtual const double& cx() const = 0; virtual const double& cy() const = 0;
-        virtual double& fx() = 0; virtual double& fy() = 0;
-        virtual double& cx() = 0; virtual double& cy() = 0;
+
+        // Hot-path camera operations dispatch on the type flag instead of a
+        // virtual call. The type is constant across a frame's observation
+        // loop, so the branch is well predicted and can be inlined at the
+        // call site. The named camera classes below only provide typed
+        // constructors and keep the public type hierarchy for existing code.
+        SLAM_LYJ_CAMERA_FORCEINLINE void world2Image(const Eigen::Vector3d& p, Eigen::Vector2d& uv) const
+        {
+            if (type == FISHEYE)
+            {
+                fisheye_geometry::project(params.data(), p, uv);
+                return;
+            }
+            uv.x() = params[0] * p.x() / p.z() + params[2];
+            uv.y() = params[1] * p.y() / p.z() + params[3];
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void world2Image(const Eigen::Vector3f& p, Eigen::Vector2f& uv) const
+        {
+            if (type == FISHEYE)
+            {
+                Eigen::Vector2d result;
+                fisheye_geometry::project(params.data(), p.cast<double>(), result);
+                uv = result.cast<float>();
+                return;
+            }
+            uv.x() = static_cast<float>(params[0] * p.x() / p.z() + params[2]);
+            uv.y() = static_cast<float>(params[1] * p.y() / p.z() + params[3]);
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void world2Image(const Eigen::Vector3d& p, double& u, double& v) const
+        {
+            if (type == FISHEYE)
+            {
+                Eigen::Vector2d uv;
+                fisheye_geometry::project(params.data(), p, uv);
+                u = uv.x();
+                v = uv.y();
+                return;
+            }
+            u = params[0] * p.x() / p.z() + params[2];
+            v = params[1] * p.y() / p.z() + params[3];
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void image2World(const Eigen::Vector2d& uv, double d, Eigen::Vector3d& p) const
+        {
+            image2World(uv.x(), uv.y(), d, p);
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void image2World(double u, double v, double d, Eigen::Vector3d& p) const
+        {
+            if (type == FISHEYE)
+            {
+                Eigen::Vector3d ray;
+                image2Ray(u, v, ray);
+                p = ray * (d / (std::abs(ray.z()) > 1e-12 ? ray.z() : 1.0));
+                return;
+            }
+            p = Eigen::Vector3d((u - params[2]) * d / params[0],
+                                (v - params[3]) * d / params[1], d);
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void image2World(float u, float v, float d, Eigen::Vector3f& p) const
+        {
+            if (type == FISHEYE)
+            {
+                Eigen::Vector3d result;
+                image2World(static_cast<double>(u), static_cast<double>(v),
+                            static_cast<double>(d), result);
+                p = result.cast<float>();
+                return;
+            }
+            p = Eigen::Vector3f(
+                static_cast<float>((u - params[2]) * d / params[0]),
+                static_cast<float>((v - params[3]) * d / params[1]), d);
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void image2World(const Eigen::Vector3d& uv_d, Eigen::Vector3d& p) const
+        {
+            image2World(uv_d.x(), uv_d.y(), uv_d.z(), p);
+        }
+        SLAM_LYJ_CAMERA_FORCEINLINE void image2Ray(double u, double v, Eigen::Vector3d& ray) const
+        {
+            if (type == FISHEYE)
+            {
+                fisheye_geometry::unproject(params.data(), u, v, ray);
+                return;
+            }
+            ray = Eigen::Vector3d((u - params[2]) / params[0],
+                                  (v - params[3]) / params[1], 1.0);
+            ray.normalize();
+        }
+        inline Eigen::Matrix3d getK() const
+        {
+            Eigen::Matrix3d K = Eigen::Matrix3d::Identity();
+            K(0, 0) = params[0];
+            K(1, 1) = params[1];
+            K(0, 2) = params[2];
+            K(1, 2) = params[3];
+            return K;
+        }
+        inline const double& fx() const { return params[0]; }
+        inline const double& fy() const { return params[1]; }
+        inline const double& cx() const { return params[2]; }
+        inline const double& cy() const { return params[3]; }
+        inline double& fx() { return params[0]; }
+        inline double& fy() { return params[1]; }
+        inline double& cx() { return params[2]; }
+        inline double& cy() { return params[3]; }
 
         virtual void write_binary(std::ofstream& stream) const
         {
@@ -126,23 +222,6 @@ namespace COMMON_LYJ
         std::shared_ptr<CameraModule> clone() const override { return std::make_shared<PinholeCamera>(*this); }
         void downSample() { w /= 2; h /= 2; for (double& value : params) value *= 0.5; }
         PinholeCamera downSample() const { return PinholeCamera(w / 2, h / 2, fx() / 2, fy() / 2, cx() / 2, cy() / 2); }
-        void world2Image(const Eigen::Vector3d& p, Eigen::Vector2d& uv) const override { world2Image(p, uv.x(), uv.y()); }
-        void world2Image(const Eigen::Vector3f& p, Eigen::Vector2f& uv) const override { uv.x() = static_cast<float>(fx() * p.x() / p.z() + cx()); uv.y() = static_cast<float>(fy() * p.y() / p.z() + cy()); }
-        void world2Image(const Eigen::Vector3d& p, double& u, double& v) const override { u = fx() * p.x() / p.z() + cx(); v = fy() * p.y() / p.z() + cy(); }
-        void image2World(const Eigen::Vector2d& uv, double d, Eigen::Vector3d& p) const override { image2World(uv.x(), uv.y(), d, p); }
-        void image2World(double u, double v, double d, Eigen::Vector3d& p) const override { p = Eigen::Vector3d((u - cx()) * d / fx(), (v - cy()) * d / fy(), d); }
-        void image2World(float u, float v, float d, Eigen::Vector3f& p) const override { p = Eigen::Vector3f(static_cast<float>((u - cx()) * d / fx()), static_cast<float>((v - cy()) * d / fy()), d); }
-        void image2World(const Eigen::Vector3d& uv_d, Eigen::Vector3d& p) const override { image2World(uv_d.x(), uv_d.y(), uv_d.z(), p); }
-        void image2Ray(double u, double v, Eigen::Vector3d& ray) const override
-        {
-            ray = Eigen::Vector3d((u - cx()) / fx(), (v - cy()) / fy(), 1.0);
-            ray.normalize();
-        }
-        Eigen::Matrix3d getK() const override { Eigen::Matrix3d K = Eigen::Matrix3d::Identity(); K(0,0)=fx(); K(1,1)=fy(); K(0,2)=cx(); K(1,2)=cy(); return K; }
-        const double& fx() const override { return params[0]; } const double& fy() const override { return params[1]; }
-        const double& cx() const override { return params[2]; } const double& cy() const override { return params[3]; }
-        double& fx() override { return params[0]; } double& fy() override { return params[1]; }
-        double& cx() override { return params[2]; } double& cy() override { return params[3]; }
     };
 
     class FisheyeCamera final : public CameraModule
@@ -161,33 +240,6 @@ namespace COMMON_LYJ
         const double& k3() const { return params[6]; } const double& k4() const { return params[7]; }
         double& k1() { return params[4]; } double& k2() { return params[5]; }
         double& k3() { return params[6]; } double& k4() { return params[7]; }
-        void world2Image(const Eigen::Vector3d& p, Eigen::Vector2d& uv) const override { world2Image(p, uv.x(), uv.y()); }
-        void world2Image(const Eigen::Vector3f& p, Eigen::Vector2f& uv) const override { Eigen::Vector2d result; world2Image(p.cast<double>(), result); uv = result.cast<float>(); }
-        void world2Image(const Eigen::Vector3d& p, double& u, double& v) const override
-        {
-            Eigen::Vector2d uv;
-            fisheye_geometry::project(params.data(), p, uv);
-            u = uv.x();
-            v = uv.y();
-        }
-        void image2World(const Eigen::Vector2d& uv, double d, Eigen::Vector3d& p) const override { image2World(uv.x(), uv.y(), d, p); }
-        void image2World(double u, double v, double d, Eigen::Vector3d& p) const override
-        {
-            Eigen::Vector3d ray;
-            image2Ray(u, v, ray);
-            p = ray * (d / (std::abs(ray.z()) > 1e-12 ? ray.z() : 1.0));
-        }
-        void image2World(float u, float v, float d, Eigen::Vector3f& p) const override { Eigen::Vector3d result; image2World(static_cast<double>(u), static_cast<double>(v), static_cast<double>(d), result); p = result.cast<float>(); }
-        void image2World(const Eigen::Vector3d& uv_d, Eigen::Vector3d& p) const override { image2World(uv_d.x(), uv_d.y(), uv_d.z(), p); }
-        void image2Ray(double u, double v, Eigen::Vector3d& ray) const override
-        {
-            fisheye_geometry::unproject(params.data(), u, v, ray);
-        }
-        Eigen::Matrix3d getK() const override { Eigen::Matrix3d K = Eigen::Matrix3d::Identity(); K(0,0)=fx(); K(1,1)=fy(); K(0,2)=cx(); K(1,2)=cy(); return K; }
-        const double& fx() const override { return params[0]; } const double& fy() const override { return params[1]; }
-        const double& cx() const override { return params[2]; } const double& cy() const override { return params[3]; }
-        double& fx() override { return params[0]; } double& fy() override { return params[1]; }
-        double& cx() override { return params[2]; } double& cy() override { return params[3]; }
     };
 
     inline std::shared_ptr<CameraModule> CameraModule::read_binary_shared(std::ifstream& stream)
