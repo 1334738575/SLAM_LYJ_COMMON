@@ -75,13 +75,18 @@ namespace COMMON_LYJ
     public:
         Projector() = default;
         Projector(BaseTriMesh* mesh, PinholeCamera* camera, int threadNum=1);
+        // Camera-model aware overload: the CUDA/Vulkan backends also project
+        // fisheye cameras (fx,fy,cx,cy,k1..k4).
+        Projector(BaseTriMesh* mesh, CameraModule* camera, int threadNum=1);
+        // True when a GPU projector handle/cache was actually created.
+        bool valid() const;
 		~Projector();
 
 		ProBuffer* project(const Pose3D& Tcw, int i);
 
     private:
         BaseTriMesh* btm_ = nullptr;
-        PinholeCamera* cam_ = nullptr;
+        CameraModule* cam_ = nullptr;
 #if COMMON_LYJ_PROJECTOR_BACKEND_CUDA
 		CUDA_LYJ::ProHandle proHandle_ = nullptr;
 		std::vector<CUDA_LYJ::ProjectorCache> proCaches_;

@@ -103,21 +103,41 @@ namespace COMMON_LYJ
     }
 
     Projector::Projector(BaseTriMesh* mesh, PinholeCamera* camera, int threadNum)
+        : Projector(mesh, static_cast<CameraModule*>(camera), threadNum)
+    {
+    }
+
+    bool Projector::valid() const
+    {
+#if COMMON_LYJ_PROJECTOR_BACKEND_CUDA
+		return proHandle_ != nullptr;
+#elif COMMON_LYJ_PROJECTOR_BACKEND_VULKAN
+		return proHandle_ != nullptr && !proCaches_.empty() && proCaches_[0] != nullptr;
+#else
+		return false;
+#endif
+    }
+
+    Projector::Projector(BaseTriMesh* mesh, CameraModule* camera, int threadNum)
         : btm_(mesh), cam_(camera), threadNum_(threadNum)
     {
 		btm_->enableFCenters();
 		btm_->calculateFCenters();
 		btm_->enableFNormals();
 		btm_->calculateFNormals();
-		std::vector<float> camParams(4);
-		camParams[0] = cam_->fx();
-		camParams[1] = cam_->fy();
-		camParams[2] = cam_->cx();
-		camParams[3] = cam_->cy();
-		int w = cam_->wide();
-		int h = cam_->height();
+		// Pinhole: fx,fy,cx,cy. Fisheye: fx,fy,cx,cy,k1..k4 (same layout the
+		// CUDA/Vulkan fisheye projection shaders expect).
+		const bool fisheye = camera->getType() == COMMON_LYJ::FISHEYE;
+		const std::size_t paramCount = fisheye ? 8 : 4;
+		std::vector<float> camParams(paramCount, 0.0f);
+		const std::vector<double>& camValues = camera->parameters();
+		for (std::size_t i = 0; i < paramCount && i < camValues.size(); ++i)
+			camParams[i] = static_cast<float>(camValues[i]);
+		int w = camera->wide();
+		int h = camera->height();
 #if COMMON_LYJ_PROJECTOR_BACKEND_CUDA
-		proHandle_ = CUDA_LYJ::initProjector(btm_->getVertexs()[0].data(), btm_->getVn(), btm_->getFCenters()[0].data(), btm_->getFNormals()[0].data(), btm_->getFaces()[0].vId_, btm_->getFn(), camParams.data(), w, h);
+		proHandle_ = CUDA_LYJ::initProjector(btm_->getVertexs()[0].data(), btm_->getVn(), btm_->getFCenters()[0].data(), btm_->getFNormals()[0].data(), btm_->getFaces()[0].vId_, btm_->getFn(), camParams.data(), w, h,
+			fisheye ? CUDA_LYJ::CameraModel::Fisheye : CUDA_LYJ::CameraModel::Pinhole);
 		proCaches_.resize(threadNum_);
 #elif COMMON_LYJ_PROJECTOR_BACKEND_VULKAN
 		meshMin_.setConstant(std::numeric_limits<float>::max());
@@ -130,7 +150,8 @@ namespace COMMON_LYJ
 		proHandle_ = LYJ_VK::initProjectorVK(
 			btm_->getVertexs()[0].data(), btm_->getVn(),
 			btm_->getFCenters()[0].data(), btm_->getFNormals()[0].data(),
-			btm_->getFaces()[0].vId_, btm_->getFn(), camParams.data(), w, h);
+			btm_->getFaces()[0].vId_, btm_->getFn(), camParams.data(), w, h,
+			fisheye ? LYJ_VK::CameraModel::Fisheye : LYJ_VK::CameraModel::Pinhole);
 		proCaches_.assign(static_cast<size_t>(threadNum_), nullptr);
 		const unsigned int queue_count = LYJ_VK::getProjectorVKQueueCount(proHandle_);
 		for (int i = 0; i < threadNum_ && queue_count > 0; ++i)
