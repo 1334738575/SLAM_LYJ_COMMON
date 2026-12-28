@@ -245,6 +245,48 @@ namespace COMMON_LYJ
         return &pBuffers_[i];
     }
 
+	ProBuffer* Projector::projectVisibleFaces(const Pose3D& Tcw, int i)
+	{
+		if (i < 0 || i >= static_cast<int>(pBuffers_.size()))
+			return nullptr;
+		ProBuffer* buffer = &pBuffers_[static_cast<size_t>(i)];
+		buffer->updateTcw(Tcw);
+#if COMMON_LYJ_PROJECTOR_BACKEND_VULKAN
+		if (proHandle_ && proCaches_[static_cast<size_t>(i)])
+		{
+			float max_depth = buffer->maxD;
+			if (!std::isfinite(max_depth) ||
+				max_depth >= std::numeric_limits<float>::max() * 0.5f)
+			{
+				max_depth = buffer->Tcw(2, 3);
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					const float coefficient = buffer->Tcw(2, axis);
+					max_depth += std::max(
+						coefficient * meshMin_(axis),
+						coefficient * meshMax_(axis));
+				}
+				max_depth = std::max(
+					buffer->minD * 2.0f,
+					max_depth * 1.01f + 1.0f);
+			}
+			// VisibleFaces-only output: the GPU still renders the mesh depth /
+			// face images, but only the face-visible flags are copied to the host.
+			LYJ_VK::projectVK(proHandle_, proCaches_[static_cast<size_t>(i)],
+				buffer->Tcw.data(), nullptr, nullptr, nullptr,
+				buffer->allVisibleFIds.data(), buffer->minD, max_depth,
+				buffer->csTh, buffer->detDTh);
+		}
+		else
+		{
+			std::fill(buffer->allVisibleFIds.begin(), buffer->allVisibleFIds.end(), 0);
+		}
+#else
+		std::fill(buffer->allVisibleFIds.begin(), buffer->allVisibleFIds.end(), 0);
+#endif
+		return buffer;
+	}
+
 	ProBuffer* Projector::projectSparse(const Pose3D& Tcw, int i,
 		const std::vector<uint32_t>* faceIds,
 		const std::vector<int>& pixelIndices,

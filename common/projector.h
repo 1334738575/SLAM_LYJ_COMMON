@@ -91,6 +91,10 @@ namespace COMMON_LYJ
 			const std::vector<int>& pixelIndices,
 			std::vector<float>& outDepths,
 			std::vector<unsigned int>& outIds);
+		// Lightweight visible-face query for keyframe selection: renders the
+		// mesh with the given pose but returns only the visible-face flags
+		// (buffer->allVisibleFIds), without the depth / faceId image readback.
+		ProBuffer* projectVisibleFaces(const Pose3D& Tcw, int i);
 		// Last projection buffer of thread i (depths / fIds / size).
 		const ProBuffer* lastBuffer(int i) const
 		{
