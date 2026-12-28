@@ -244,4 +244,70 @@ namespace COMMON_LYJ
         erodeDepthEdges(pBuffers_[i]);
         return &pBuffers_[i];
     }
+
+	ProBuffer* Projector::projectSparse(const Pose3D& Tcw, int i,
+		const std::vector<uint32_t>* faceIds,
+		const std::vector<int>& pixelIndices,
+		std::vector<float>& outDepths,
+		std::vector<unsigned int>& outIds)
+	{
+		if (i < 0 || i >= static_cast<int>(pBuffers_.size()))
+			return nullptr;
+		ProBuffer* buffer = &pBuffers_[static_cast<size_t>(i)];
+		buffer->updateTcw(Tcw);
+		outDepths.assign(pixelIndices.size(), std::numeric_limits<float>::max());
+		outIds.assign(pixelIndices.size(), std::numeric_limits<unsigned int>::max());
+#if COMMON_LYJ_PROJECTOR_BACKEND_VULKAN
+		if (proHandle_ && proCaches_[static_cast<size_t>(i)])
+		{
+			float max_depth = buffer->maxD;
+			if (!std::isfinite(max_depth) ||
+				max_depth >= std::numeric_limits<float>::max() * 0.5f)
+			{
+				max_depth = buffer->Tcw(2, 3);
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					const float coefficient = buffer->Tcw(2, axis);
+					max_depth += std::max(
+						coefficient * meshMin_(axis),
+						coefficient * meshMax_(axis));
+				}
+				max_depth = std::max(
+					buffer->minD * 2.0f,
+					max_depth * 1.01f + 1.0f);
+			}
+			std::vector<uint32_t> faceCopy;
+			if (faceIds != nullptr)
+				faceCopy = *faceIds;
+			LYJ_VK::projectVKPoints(proHandle_, proCaches_[static_cast<size_t>(i)],
+				buffer->Tcw.data(), pixelIndices.data(), static_cast<int>(pixelIndices.size()),
+				outDepths.data(), outIds.data(), buffer->minD, max_depth, buffer->csTh,
+				buffer->detDTh, faceIds != nullptr ? &faceCopy : nullptr);
+		}
+#elif COMMON_LYJ_PROJECTOR_BACKEND_CUDA
+		// CUDA fallback: full projection, then sample the requested pixels.
+		if (ProBuffer* full = project(Tcw, i))
+		{
+			for (size_t k = 0; k < pixelIndices.size(); ++k)
+			{
+				const int idx = pixelIndices[k];
+				if (idx < 0 || idx >= static_cast<int>(full->fIds.size()))
+					continue;
+				const int row = idx / full->w;
+				const int col = idx % full->w;
+				const float d = full->depthsM.at<float>(row, col);
+				if (std::isfinite(d) && d > 1e-6f &&
+					d < std::numeric_limits<float>::max() * 0.5f &&
+					full->fIds[static_cast<size_t>(idx)] != UINT32_MAX)
+				{
+					outDepths[k] = d;
+					outIds[k] = full->fIds[static_cast<size_t>(idx)];
+				}
+			}
+		}
+#else
+		(void)faceIds;
+#endif
+		return buffer;
+	}
 }

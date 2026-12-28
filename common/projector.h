@@ -83,6 +83,20 @@ namespace COMMON_LYJ
 		~Projector();
 
 		ProBuffer* project(const Pose3D& Tcw, int i);
+		// Sparse projection for the texture-mesh joint optimizer: project only
+		// the given face subset (nullptr = all faces) and return depth / faceId
+		// only for the requested image pixel indices (row * width + column).
+		ProBuffer* projectSparse(const Pose3D& Tcw, int i,
+			const std::vector<uint32_t>* faceIds,
+			const std::vector<int>& pixelIndices,
+			std::vector<float>& outDepths,
+			std::vector<unsigned int>& outIds);
+		// Last projection buffer of thread i (depths / fIds / size).
+		const ProBuffer* lastBuffer(int i) const
+		{
+			return (i >= 0 && i < static_cast<int>(pBuffers_.size()))
+				? &pBuffers_[static_cast<size_t>(i)] : nullptr;
+		}
 
     private:
         BaseTriMesh* btm_ = nullptr;
