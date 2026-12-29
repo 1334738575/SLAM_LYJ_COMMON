@@ -281,6 +281,21 @@ namespace COMMON_LYJ
 		{
 			std::fill(buffer->allVisibleFIds.begin(), buffer->allVisibleFIds.end(), 0);
 		}
+#elif COMMON_LYJ_PROJECTOR_BACKEND_CUDA
+		if (proHandle_)
+		{
+			// VisibleFaces-only output: the CUDA projector still rasterizes
+			// depth / faceId for occlusion, but only the face flags are copied
+			// back to the host.
+			CUDA_LYJ::project(proHandle_, proCaches_[static_cast<size_t>(i)],
+				buffer->Tcw.data(), nullptr, nullptr, nullptr,
+				buffer->allVisibleFIds.data(), buffer->minD, buffer->maxD,
+				buffer->csTh, buffer->detDTh);
+		}
+		else
+		{
+			std::fill(buffer->allVisibleFIds.begin(), buffer->allVisibleFIds.end(), 0);
+		}
 #else
 		std::fill(buffer->allVisibleFIds.begin(), buffer->allVisibleFIds.end(), 0);
 #endif
@@ -327,24 +342,32 @@ namespace COMMON_LYJ
 				buffer->detDTh, faceIds != nullptr ? &faceCopy : nullptr);
 		}
 #elif COMMON_LYJ_PROJECTOR_BACKEND_CUDA
-		// CUDA fallback: full projection, then sample the requested pixels.
-		if (ProBuffer* full = project(Tcw, i))
+		if (proHandle_ && !pixelIndices.empty())
 		{
+			const long long pixelCount =
+				static_cast<long long>(buffer->w) * static_cast<long long>(buffer->h);
+			std::vector<int2> pixels(pixelIndices.size());
 			for (size_t k = 0; k < pixelIndices.size(); ++k)
 			{
-				const int idx = pixelIndices[k];
-				if (idx < 0 || idx >= static_cast<int>(full->fIds.size()))
-					continue;
-				const int row = idx / full->w;
-				const int col = idx % full->w;
-				const float d = full->depthsM.at<float>(row, col);
-				if (std::isfinite(d) && d > 1e-6f &&
-					d < std::numeric_limits<float>::max() * 0.5f &&
-					full->fIds[static_cast<size_t>(idx)] != UINT32_MAX)
+				const long long index = pixelIndices[k];
+				if (index >= 0 && index < pixelCount)
 				{
-					outDepths[k] = d;
-					outIds[k] = full->fIds[static_cast<size_t>(idx)];
+					pixels[k] = make_int2(static_cast<int>(index % buffer->w),
+						static_cast<int>(index / buffer->w));
 				}
+				else
+				{
+					pixels[k] = make_int2(-1, -1);
+				}
+			}
+			std::vector<CUDA_LYJ::DepthID2> samples(pixelIndices.size());
+			CUDA_LYJ::projectKeypoints(proHandle_, proCaches_[static_cast<size_t>(i)],
+				buffer->Tcw.data(), pixels.data(), static_cast<unsigned int>(pixels.size()),
+				samples.data(), buffer->minD, buffer->maxD, buffer->csTh, faceIds, true);
+			for (size_t k = 0; k < samples.size(); ++k)
+			{
+				outDepths[k] = samples[k].depth;
+				outIds[k] = samples[k].fid;
 			}
 		}
 #else
