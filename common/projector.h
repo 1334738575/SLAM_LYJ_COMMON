@@ -81,6 +81,12 @@ namespace COMMON_LYJ
         // True when a GPU projector handle/cache was actually created.
         bool valid() const;
 		~Projector();
+		// CUDA_LYJ::ProjectorCache is non-copyable; explicitly delete the copy
+		// operations (otherwise MSVC dllexport instantiates the implicit
+		// Projector::operator= and the CUDA build fails on the deleted
+		// ProjectorCache copy-assignment).
+		Projector(const Projector&) = delete;
+		Projector& operator=(const Projector&) = delete;
 
 		ProBuffer* project(const Pose3D& Tcw, int i);
 		// Sparse projection for the texture-mesh joint optimizer: project only
